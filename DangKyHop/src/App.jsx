@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Calendar as CalendarIcon, Database, TableProperties, Settings2, UserCircle, ChevronLeft, ChevronRight } from 'lucide-react';
-import { DAYS, PERIODS, TAB_ALL } from './constants/data';
+import { TAB_ALL } from './constants/data';
 import { startOfWeek, addWeeks, subWeeks, format, addDays, getDay } from 'date-fns';
-import { vi } from 'date-fns/locale';
 
 import Header from './components/Header';
 import VisualTab from './components/Tabs/VisualTab';
@@ -31,17 +30,29 @@ export default function App() {
   const [history, setHistory] = useState([{ classes: [], sessions: [], rooms: [], instructors: [] }]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [isPreferenceLoaded, setIsPreferenceLoaded] = useState(false);
+  const hasUserChangedTermRef = useRef(false);
+
+  const handleAcademicYearChange = useCallback((year) => {
+    hasUserChangedTermRef.current = true;
+    setAcademicYear(year);
+  }, []);
+
+  const handleSemesterChange = useCallback((sem) => {
+    hasUserChangedTermRef.current = true;
+    setSemester(sem);
+  }, []);
 
   // Load user preferences (last selected year/semester) on login
   useEffect(() => {
     let isMounted = true;
     if (currentUser) {
+      hasUserChangedTermRef.current = false;
       setIsPreferenceLoaded(false);
       
       // Try to load from cache first for instant preferences load
       getDocFromCache(doc(db, 'userPreferences', currentUser.uid))
         .then(docSnap => {
-          if (!isMounted) return;
+          if (!isMounted || hasUserChangedTermRef.current) return;
           if (docSnap.exists()) {
             const { academicYear: savedYear, semester: savedSemester } = docSnap.data();
             if (savedYear) setAcademicYear(savedYear);
@@ -56,7 +67,7 @@ export default function App() {
       getDoc(doc(db, 'userPreferences', currentUser.uid))
         .then(docSnap => {
           if (!isMounted) return;
-          if (docSnap.exists()) {
+          if (!hasUserChangedTermRef.current && docSnap.exists()) {
             const { academicYear: savedYear, semester: savedSemester } = docSnap.data();
             if (savedYear) setAcademicYear(savedYear);
             if (savedSemester) setSemester(savedSemester);
@@ -91,9 +102,17 @@ export default function App() {
 
     let unsub = () => {};
     let isMounted = true;
-    
-    setIsDataLoaded(false);
     const initialEmptyState = { classes: [], sessions: [], rooms: [], instructors: [] };
+
+    // Reset state immediately when switching term to prevent stale data/selections from leaking across terms
+    setIsDataLoaded(false);
+    setHistory([initialEmptyState]);
+    setHistoryIndex(0);
+    setSelectedRows([]);
+    setSelectedTableRows([]);
+    setSidebarSelection([]);
+    setEditingId(null);
+
     const docId = `main_${academicYear}_${semester}`;
     
     if (currentUser) {
@@ -105,8 +124,8 @@ export default function App() {
         .then(docSnap => {
           if (!isMounted) return;
           if (docSnap.exists()) {
-            setHistory([docSnap.data()]);
-            setHistoryIndex(0);
+            setHistory(prev => (prev.length <= 1 ? [docSnap.data()] : prev));
+            setHistoryIndex(prev => (prev === 0 ? 0 : prev));
             setIsDataLoaded(true);
             setIsInitialLoaded(true);
             cacheLoaded = true;
@@ -123,7 +142,7 @@ export default function App() {
           const freshData = docSnap.exists() ? docSnap.data() : initialEmptyState;
           
           setHistory(prevHistory => {
-            // Only overwrite if the user hasn't made any edits yet
+            // Only overwrite if the user hasn't made any edits yet in this term
             if (prevHistory.length <= 1) {
               return [freshData];
             }
@@ -210,7 +229,7 @@ export default function App() {
   const [activeModal, setActiveModal] = useState(null);
   const [formData, setFormData] = useState({ roomName: '', instructor: '', selectedClassIds: [], isNewRoom: false, newRoomName: '', newRoomCapacity: 150 });
 
-  const syncToFirebase = async (dataState) => {
+  const syncToFirebase = useCallback(async (dataState) => {
     if (currentUser) {
       try {
         const docId = `main_${academicYear}_${semester}`;
@@ -219,7 +238,7 @@ export default function App() {
         console.error("Lỗi đồng bộ Firebase:", err);
       }
     }
-  };
+  }, [currentUser, academicYear, semester]);
 
   const saveState = useCallback((newClasses, newSessions, newRooms = rooms, newInstructors = instructors) => {
     const newState = { classes: newClasses, sessions: newSessions, rooms: newRooms, instructors: newInstructors };
@@ -227,7 +246,12 @@ export default function App() {
     setHistory(newHistory);
     setHistoryIndex(newHistory.length - 1);
     syncToFirebase(newState);
-  }, [history, historyIndex, rooms, instructors, currentUser]);
+  }, [history, historyIndex, rooms, instructors, syncToFirebase]);
+
+  const reconcileClassAssignments = (classList, sessionList) => {
+    const assignedIds = new Set(sessionList.flatMap(s => s.classIds || []));
+    return classList.map(c => ({ ...c, isAssigned: assignedIds.has(c.id) }));
+  };
 
   const handleCopyData = async (sourceYear, sourceSemester, copyOptions, mergeOption) => {
     if (sourceYear === academicYear && sourceSemester === semester) {
@@ -270,6 +294,7 @@ export default function App() {
             id: r.id || `R_COP_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`
           }));
           newSessions = [];
+          newClasses = newClasses.map(c => ({ ...c, isAssigned: false }));
         }
         if (copyOptions.instructors) {
           newInstructors = [...(sourceData.instructors || [])];
@@ -349,9 +374,9 @@ export default function App() {
   // --- CRUD: INLINE EDITING & DELETION ---
   const handleAddClassInline = () => {
     if (!newClassData.name.trim() || !newClassData.students) return;
-    const n = { id: `C_INL_${Date.now()}`, name: newClassData.name.trim(), students: parseInt(newClassData.students)||0, major: newClassData.major, instructor: newClassData.instructor, description: newClassData.description, isAssigned: false };
+    const n = { id: `C_INL_${Date.now()}`, name: newClassData.name.trim(), students: parseInt(newClassData.students)||0, major: newClassData.major, instructor: newClassData.instructor, cohort: newClassData.cohort, isAssigned: false };
     saveState([...classes, n], sessions);
-    setNewClassData({ name: '', students: '', major: '', instructor: '', description: '' });
+    setNewClassData({ name: '', students: '', major: '', instructor: '', cohort: '' });
   };
 
   const handleAddRoomInline = () => {
@@ -384,15 +409,41 @@ export default function App() {
   };
 
   const deleteSingle = (type, id) => {
-    if (type === 'DATA_CLASS') saveState(classes.filter(c => c.id !== id), sessions.map(s => ({ ...s, classIds: s.classIds.filter(cid => cid !== id) })).filter(s => s.classIds.length > 0));
-    else if (type === 'DATA_ROOM') saveState(classes, sessions.filter(s => s.roomName !== rooms.find(r=>r.id===id)?.name), rooms.filter(r => r.id !== id));
-    else if (type === 'DATA_INSTRUCTOR') saveState(classes.map(c => c.instructor === id ? {...c, instructor: ''} : c), sessions.filter(s => s.instructor !== id), rooms, instructors.filter(i => i !== id));
+    if (type === 'DATA_CLASS') {
+      const nextSessions = sessions.map(s => ({ ...s, classIds: s.classIds.filter(cid => cid !== id) })).filter(s => s.classIds.length > 0);
+      saveState(classes.filter(c => c.id !== id), nextSessions);
+    } else if (type === 'DATA_ROOM') {
+      const targetRoomName = rooms.find(r => r.id === id)?.name;
+      const nextSessions = sessions.filter(s => s.roomName !== targetRoomName);
+      saveState(reconcileClassAssignments(classes, nextSessions), nextSessions, rooms.filter(r => r.id !== id));
+    } else if (type === 'DATA_INSTRUCTOR') {
+      const nextSessions = sessions.filter(s => s.instructor !== id);
+      const nextClasses = reconcileClassAssignments(
+        classes.map(c => c.instructor === id ? { ...c, instructor: '' } : c),
+        nextSessions
+      );
+      saveState(nextClasses, nextSessions, rooms, instructors.filter(i => i !== id));
+    }
   };
 
   const handleBulkDelete = (type) => {
     if (selectedRows.length === 0) return;
-    if (type === 'DATA_CLASS') saveState(classes.filter(c => !selectedRows.includes(c.id)), sessions.map(s => ({ ...s, classIds: s.classIds.filter(cid => !selectedRows.includes(cid)) })).filter(s => s.classIds.length > 0));
-    else if (type === 'DATA_ROOM') saveState(classes, sessions.filter(s => !selectedRows.includes(rooms.find(r=>r.id===s.roomName)?.id)), rooms.filter(r => !selectedRows.includes(r.id)));
+    if (type === 'DATA_CLASS') {
+      const nextSessions = sessions.map(s => ({ ...s, classIds: s.classIds.filter(cid => !selectedRows.includes(cid)) })).filter(s => s.classIds.length > 0);
+      saveState(classes.filter(c => !selectedRows.includes(c.id)), nextSessions);
+    } else if (type === 'DATA_ROOM') {
+      const deletedRoomNames = new Set(rooms.filter(r => selectedRows.includes(r.id)).map(r => r.name));
+      const nextSessions = sessions.filter(s => !deletedRoomNames.has(s.roomName));
+      saveState(reconcileClassAssignments(classes, nextSessions), nextSessions, rooms.filter(r => !selectedRows.includes(r.id)));
+    } else if (type === 'DATA_INSTRUCTOR') {
+      const deletedInstructors = new Set(selectedRows);
+      const nextSessions = sessions.filter(s => !deletedInstructors.has(s.instructor));
+      const nextClasses = reconcileClassAssignments(
+        classes.map(c => deletedInstructors.has(c.instructor) ? { ...c, instructor: '' } : c),
+        nextSessions
+      );
+      saveState(nextClasses, nextSessions, rooms, instructors.filter(i => !deletedInstructors.has(i)));
+    }
     setSelectedRows([]);
   };
 
@@ -491,7 +542,10 @@ export default function App() {
       if (validIds.length > 0) openSessionModal(dayIndex, periodId, null, validIds);
     } else if (data.type === 'session') {
       const targetSession = sessions.find(s => s.id === data.id);
-      if (targetSession) saveState(classes, sessions.map(s => s.id === targetSession.id ? { ...s, dayIndex, periodId } : s));
+      if (targetSession) {
+        const newDate = format(addDays(currentWeekStart, dayIndex), 'yyyy-MM-dd');
+        saveState(classes, sessions.map(s => s.id === targetSession.id ? { ...s, dayIndex, periodId, date: newDate } : s));
+      }
     }
   };
 
@@ -728,6 +782,13 @@ export default function App() {
     }
   };
 
+  const handleMainTabChange = (tab) => {
+    setMainTab(tab);
+    setSelectedRows([]);
+    setEditingId(null);
+    setEditFormData({});
+  };
+
   if (!isInitialLoaded) {
     return (
       <div className="h-screen bg-slate-100 flex items-center justify-center">
@@ -751,20 +812,20 @@ export default function App() {
         mainTab={mainTab} 
         setIsExporting={setIsExporting} 
         academicYear={academicYear} 
-        setAcademicYear={setAcademicYear} 
+        setAcademicYear={handleAcademicYearChange} 
         semester={semester} 
-        setSemester={setSemester} 
+        setSemester={handleSemesterChange} 
         onOpenCopyData={() => setIsCopyDataModalOpen(true)}
       />
 
       <div className="flex bg-white border border-slate-200 rounded-t-lg shadow-sm overflow-x-auto custom-scrollbar mb-0 items-center justify-between">
         <div className="flex">
-          <button onClick={() => setMainTab('VISUAL')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'VISUAL' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><CalendarIcon size={16}/> Lịch Trực Quan</button>
-          <button onClick={() => setMainTab('TABLE')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'TABLE' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><TableProperties size={16}/> Thời khoá biểu</button>
+          <button onClick={() => handleMainTabChange('VISUAL')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'VISUAL' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><CalendarIcon size={16}/> Lịch Trực Quan</button>
+          <button onClick={() => handleMainTabChange('TABLE')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'TABLE' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><TableProperties size={16}/> Thời khoá biểu</button>
           <div className="w-px h-6 bg-slate-300 mx-2 self-center"></div>
-          <button onClick={() => setMainTab('DATA_CLASS')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'DATA_CLASS' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><Database size={16}/> Dữ liệu Lớp học</button>
-          <button onClick={() => setMainTab('DATA_ROOM')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'DATA_ROOM' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><Settings2 size={16}/> Dữ liệu Phòng học</button>
-          <button onClick={() => setMainTab('DATA_INSTRUCTOR')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'DATA_INSTRUCTOR' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><UserCircle size={16}/> Dữ liệu Giảng viên</button>
+          <button onClick={() => handleMainTabChange('DATA_CLASS')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'DATA_CLASS' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><Database size={16}/> Dữ liệu Lớp học</button>
+          <button onClick={() => handleMainTabChange('DATA_ROOM')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'DATA_ROOM' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><Settings2 size={16}/> Dữ liệu Phòng học</button>
+          <button onClick={() => handleMainTabChange('DATA_INSTRUCTOR')} className={`px-5 py-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-colors ${mainTab === 'DATA_INSTRUCTOR' ? 'border-blue-600 text-blue-700 bg-blue-50/30' : 'border-transparent text-slate-500 hover:bg-slate-50'}`}><UserCircle size={16}/> Dữ liệu Giảng viên</button>
         </div>
         
         {mainTab === 'VISUAL' && (
@@ -780,11 +841,8 @@ export default function App() {
                 type="date" 
                 onChange={(e) => {
                   if (e.target.value) {
-                    const selectedDate = new Date(e.target.value);
-                    // startOfWeek from date-fns
-                    import('date-fns').then(({ startOfWeek }) => {
-                       setCurrentWeekStart(startOfWeek(selectedDate, { weekStartsOn: 1 }));
-                    });
+                    const selectedDate = new Date(`${e.target.value}T00:00:00`);
+                    setCurrentWeekStart(startOfWeek(selectedDate, { weekStartsOn: 1 }));
                   }
                 }}
                 className="text-xs border border-slate-200 rounded px-1 py-0.5 mt-1 focus:outline-none focus:border-blue-500 text-slate-600 cursor-pointer shadow-sm"

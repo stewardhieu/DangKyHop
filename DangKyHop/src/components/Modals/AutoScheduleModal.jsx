@@ -1,11 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Wand2 } from 'lucide-react';
 import { DAYS, PERIODS } from '../../constants/data';
 import { format, addDays } from 'date-fns';
 
 export default function AutoScheduleModal({ activeModal, setActiveModal, executeAutoSchedule, sidebarSelectionCount, currentWeekStart }) {
-  if (activeModal?.type !== 'auto_schedule') return null;
-
   const [config, setConfig] = useState({
     allowedDays: [0, 1, 2, 3, 4, 5, 6],
     allowedPeriods: PERIODS.map(p=>p.id),
@@ -13,6 +11,18 @@ export default function AutoScheduleModal({ activeModal, setActiveModal, execute
     startDate: currentWeekStart ? format(currentWeekStart, 'yyyy-MM-dd') : '',
     endDate: currentWeekStart ? format(addDays(currentWeekStart, 6), 'yyyy-MM-dd') : ''
   });
+
+  useEffect(() => {
+    if (activeModal?.type === 'auto_schedule' && currentWeekStart) {
+      setConfig(prev => ({
+        ...prev,
+        startDate: format(currentWeekStart, 'yyyy-MM-dd'),
+        endDate: format(addDays(currentWeekStart, 6), 'yyyy-MM-dd')
+      }));
+    }
+  }, [activeModal?.type, currentWeekStart]);
+
+  if (activeModal?.type !== 'auto_schedule') return null;
 
   const toggleDay = (dayIdx) => {
     setConfig(prev => ({
@@ -122,7 +132,7 @@ export default function AutoScheduleModal({ activeModal, setActiveModal, execute
 
         <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-3 rounded-b-lg">
           <button onClick={() => setActiveModal(null)} className="px-5 py-2 text-sm font-medium border rounded-md hover:bg-white bg-slate-100 shadow-sm transition-colors text-slate-700">Hủy</button>
-          <button onClick={handleRun} className="px-6 py-2 text-sm font-bold text-white bg-blue-600 border border-blue-700 rounded-md hover:bg-blue-700 active:scale-95 flex items-center gap-2 shadow-sm transition-transform"><Wand2 size={16}/> Thực thi thuât toán</button>
+          <button onClick={handleRun} className="px-6 py-2 text-sm font-bold text-white bg-blue-600 border border-blue-700 rounded-md hover:bg-blue-700 active:scale-95 flex items-center gap-2 shadow-sm transition-transform"><Wand2 size={16}/> Thực thi thuật toán</button>
         </div>
       </div>
     </div>

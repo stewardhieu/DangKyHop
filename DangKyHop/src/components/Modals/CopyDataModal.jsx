@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Copy, AlertTriangle, CheckCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Copy, AlertTriangle } from 'lucide-react';
 import { ACADEMIC_YEARS, SEMESTERS } from '../../constants/data';
 
 export default function CopyDataModal({
@@ -19,6 +19,14 @@ export default function CopyDataModal({
   const [mergeOption, setMergeOption] = useState('MERGE'); // MERGE | OVERWRITE
   const [isCopying, setIsCopying] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setSourceYear(currentYear);
+      setSourceSemester(currentSemester);
+      setErrorMsg('');
+    }
+  }, [isOpen, currentYear, currentSemester]);
 
   if (!isOpen) return null;
 

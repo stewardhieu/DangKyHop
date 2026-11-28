@@ -57,17 +57,18 @@ export default function TableTab({
         sessionText: session ? `${session.date ? format(new Date(session.date), 'dd/MM/yyyy') : DAYS[session.dayIndex]} - ${PERIODS.find(p=>p.id===session.periodId)?.name}` : '-' 
       };
     }).filter(cls => {
-      const matchesSearch = cls.name.toLowerCase().includes(tableSearch.toLowerCase()) || cls.instructor.toLowerCase().includes(tableSearch.toLowerCase());
-      const matchesName = cls.name.toLowerCase().includes(columnFilters.name.toLowerCase());
-      const matchesStudents = !columnFilters.students || cls.students.toString().includes(columnFilters.students);
-      const matchesInstructor = cls.instructor.toLowerCase().includes(columnFilters.instructor.toLowerCase());
+      const searchLower = tableSearch.toLowerCase();
+      const matchesSearch = (cls.name || '').toLowerCase().includes(searchLower) || (cls.instructor || '').toLowerCase().includes(searchLower);
+      const matchesName = (cls.name || '').toLowerCase().includes(columnFilters.name.toLowerCase());
+      const matchesStudents = !columnFilters.students || (cls.students ?? '').toString().includes(columnFilters.students);
+      const matchesInstructor = (cls.instructor || '').toLowerCase().includes(columnFilters.instructor.toLowerCase());
       
       let matchesStatus = true;
       if (columnFilters.isAssigned === 'YES') matchesStatus = cls.isAssigned;
       else if (columnFilters.isAssigned === 'NO') matchesStatus = !cls.isAssigned;
 
-      const matchesRoom = cls.roomName.toLowerCase().includes(columnFilters.roomName.toLowerCase());
-      const matchesTime = cls.sessionText.toLowerCase().includes(columnFilters.sessionText.toLowerCase());
+      const matchesRoom = (cls.roomName || '').toLowerCase().includes(columnFilters.roomName.toLowerCase());
+      const matchesTime = (cls.sessionText || '').toLowerCase().includes(columnFilters.sessionText.toLowerCase());
 
       return matchesSearch && matchesName && matchesStudents && matchesInstructor && matchesStatus && matchesRoom && matchesTime;
     })

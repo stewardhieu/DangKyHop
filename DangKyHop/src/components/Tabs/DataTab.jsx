@@ -45,6 +45,10 @@ export default function DataTab({
 
   const [localFilters, setLocalFilters] = React.useState({});
 
+  React.useEffect(() => {
+    setLocalFilters({});
+  }, [type]);
+
   const filteredData = rawData.filter(item => {
     return Object.keys(localFilters).every(key => {
       if (!localFilters[key]) return true;

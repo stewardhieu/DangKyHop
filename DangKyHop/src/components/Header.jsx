@@ -100,22 +100,24 @@ export default function Header({
           </div>
         )}
 
-        <div className="relative">
-          <button onClick={() => setShowExportMenu(!showExportMenu)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 shadow-sm rounded border border-slate-300 transition-colors">
-            <Download size={14} /> Xuất TKB <span className="text-[10px] ml-1">{showExportMenu ? '▲' : '▼'}</span>
-          </button>
-          
-          {showExportMenu && (
-            <div className="absolute right-0 top-full mt-1 w-40 bg-white rounded-md shadow-lg border border-slate-200 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
-              <button onClick={() => handleExport('PNG')} className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 text-left transition-colors border-b border-slate-100">
-                <ImageIcon size={16} /> Ra Ảnh (PNG)
-              </button>
-              <button onClick={() => handleExport('PDF')} className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-red-50 hover:text-red-700 text-left transition-colors">
-                <FileText size={16} /> Ra File (PDF)
-              </button>
-            </div>
-          )}
-        </div>
+        {(mainTab === 'VISUAL' || mainTab === 'TABLE') && (
+          <div className="relative">
+            <button onClick={() => setShowExportMenu(!showExportMenu)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 shadow-sm rounded border border-slate-300 transition-colors">
+              <Download size={14} /> Xuất TKB <span className="text-[10px] ml-1">{showExportMenu ? '▲' : '▼'}</span>
+            </button>
+            
+            {showExportMenu && (
+              <div className="absolute right-0 top-full mt-1 w-40 bg-white rounded-md shadow-lg border border-slate-200 z-50 overflow-hidden animate-in fade-in slide-in-from-top-2">
+                <button onClick={() => handleExport('PNG')} className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-blue-50 hover:text-blue-700 text-left transition-colors border-b border-slate-100">
+                  <ImageIcon size={16} /> Ra Ảnh (PNG)
+                </button>
+                <button onClick={() => handleExport('PDF')} className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-red-50 hover:text-red-700 text-left transition-colors">
+                  <FileText size={16} /> Ra File (PDF)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="flex gap-2 border-l border-slate-200 pl-4">
           <button onClick={handleUndo} disabled={historyIndex === 0 || !currentUser} className="p-2 border border-slate-200 rounded hover:bg-slate-100 disabled:opacity-50 transition-colors" title="Hoàn tác (Undo)">

@@ -41,7 +41,7 @@ export default function VisualTab({
   const unassignedClasses = classes.filter(c => {
     if (c.isAssigned) return false;
     if (activeInstructorTab !== TAB_ALL && c.instructor !== activeInstructorTab) return false;
-    if (sidebarSearch && !c.name.toLowerCase().includes(sidebarSearch.toLowerCase()) && !c.instructor.toLowerCase().includes(sidebarSearch.toLowerCase())) return false;
+    if (sidebarSearch && !(c.name || '').toLowerCase().includes(sidebarSearch.toLowerCase()) && !(c.instructor || '').toLowerCase().includes(sidebarSearch.toLowerCase())) return false;
     if (filterMajor && c.major !== filterMajor) return false;
     if (filterCohort && c.cohort !== filterCohort) return false;
     if (filterMinStudents && c.students < parseInt(filterMinStudents)) return false;
